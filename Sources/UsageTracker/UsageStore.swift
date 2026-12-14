@@ -8,16 +8,14 @@ final class UsageStore {
 
     private(set) var states: [String: ProviderState]
     private(set) var isRefreshing = false
+    /// False until the first detection pass has finished, so the UI can say "Checking…".
+    private(set) var hasCheckedOnce = false
 
     private let pollInterval: Duration
     private let minimumRequestInterval: TimeInterval
     private var inFlight: Set<String> = []
     private var nextAllowedRequest: [String: Date] = [:]
     private var pollTask: Task<Void, Never>?
-    private var disabledProviders: Set<String> = []
-
-    /// Opt-in providers stay off until the user turns them on in the popover.
-    private static let openCodeDefaultsKey = "OpenCodeEnabled"
 
     init(
         providers: [any UsageProvider],
@@ -28,53 +26,30 @@ final class UsageStore {
         self.pollInterval = pollInterval
         self.minimumRequestInterval = minimumRequestInterval
         self.states = Dictionary(uniqueKeysWithValues: providers.map { ($0.id, ProviderState.idle) })
-
-        if !UserDefaults.standard.bool(forKey: Self.openCodeDefaultsKey) {
-            disabledProviders.insert(OpenCodeProvider.identifier)
-        }
-    }
-
-    /// Disabled providers are never asked for data and never count toward the menu bar.
-    func isActive(_ providerID: String) -> Bool {
-        !disabledProviders.contains(providerID)
-    }
-
-    var isOpenCodeEnabled: Bool {
-        isActive(OpenCodeProvider.identifier)
-    }
-
-    func setOpenCodeEnabled(_ enabled: Bool) {
-        guard enabled != isOpenCodeEnabled else { return }
-        UserDefaults.standard.set(enabled, forKey: Self.openCodeDefaultsKey)
-
-        let id = OpenCodeProvider.identifier
-        states[id] = .idle
-        nextAllowedRequest[id] = .distantPast
-        if enabled {
-            disabledProviders.remove(id)
-            Task { await refreshAll() }
-        } else {
-            disabledProviders.insert(id)
-        }
     }
 
     func state(for providerID: String) -> ProviderState {
         states[providerID] ?? .idle
     }
 
-    /// Whether a refresh would fetch something now, i.e. some active provider is out of
-    /// its request interval and cooldown. False makes a manual refresh a visible no-op.
+    /// Providers that are signed in and have something to show, in declaration order.
+    var visibleProviders: [any UsageProvider] {
+        providers.filter { states[$0.id]?.isVisible == true }
+    }
+
+    /// Whether a refresh would fetch something now, i.e. some provider is out of its
+    /// request interval and cooldown. False makes a manual refresh a visible no-op.
     func canRefresh(at now: Date) -> Bool {
         providers.contains { provider in
-            isActive(provider.id)
-                && !inFlight.contains(provider.id)
+            !inFlight.contains(provider.id)
                 && (nextAllowedRequest[provider.id] ?? .distantPast) <= now
         }
     }
 
-    /// Highest utilization across every provider and window, if any data has loaded.
+    /// Highest utilization across the visible providers' rate-limit windows.
     var peakUtilization: Double? {
         states.values
+            .filter(\.isVisible)
             .compactMap(\.usage)
             .flatMap(\.windows)
             .filter(\.countsTowardPeak)
@@ -86,18 +61,28 @@ final class UsageStore {
         peakUtilization.map(Format.percent) ?? "–"
     }
 
-    /// When the newest snapshot was fetched.
-    var lastUpdated: Date? {
-        states.values.compactMap(\.usage).map(\.fetchedAt).max()
+    /// Why nothing is on screen, when a hidden provider failed for a transient reason.
+    var hiddenFailureText: String? {
+        for provider in providers {
+            guard let state = states[provider.id], !state.isVisible,
+                  let message = state.lastFailure
+            else { continue }
+            return "Couldn't reach \(provider.displayName): \(message)"
+        }
+        return nil
     }
 
-    /// Fetches providers that are neither in flight nor inside their request interval.
-    /// Never overlaps, never requests a provider more than once a minute.
+    /// When the newest visible snapshot was fetched.
+    var lastUpdated: Date? {
+        states.values.filter(\.isVisible).compactMap(\.usage).map(\.fetchedAt).max()
+    }
+
+    /// Detects and fetches every provider that is neither in flight nor inside its
+    /// request interval. Never overlaps, never asks a provider more than once a minute.
     func refreshAll() async {
         let now = Date()
         let pending = providers.filter { provider in
-            isActive(provider.id)
-                && !inFlight.contains(provider.id)
+            !inFlight.contains(provider.id)
                 && (nextAllowedRequest[provider.id] ?? .distantPast) <= now
         }
         guard !pending.isEmpty else { return }
@@ -122,7 +107,8 @@ final class UsageStore {
                         return .rateLimited(provider.id, retryAt)
                     } catch {
                         let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                        return .failed(provider.id, message)
+                        let failure = (error as? UsageProviderError)?.failure ?? .transient
+                        return .failed(provider.id, message, failure)
                     }
                 }
             }
@@ -133,6 +119,7 @@ final class UsageStore {
         }
 
         isRefreshing = false
+        hasCheckedOnce = true
     }
 
     /// Refreshes now and then on a fixed interval until cancelled.
@@ -152,27 +139,46 @@ final class UsageStore {
     }
 
     private func apply(_ outcome: Outcome) {
-        // A provider switched off mid-refresh must not resurface in the popover.
-        guard isActive(outcome.providerID) else {
-            inFlight.remove(outcome.providerID)
-            return
-        }
-
         switch outcome {
         case .loaded(let id, let usage):
             states[id]?.usage = usage
             states[id]?.isLoading = false
             states[id]?.note = nil
+            states[id]?.lastFailure = nil
+            states[id]?.isVisible = true
 
         case .rateLimited(let id, let retryAt):
+            // The request reached the server with valid credentials, so the provider is
+            // signed in: show it, and let the note explain the cooldown.
             states[id]?.isLoading = false
+            states[id]?.isVisible = true
+            states[id]?.lastFailure = nil
             nextAllowedRequest[id] = retryAt ?? Date().addingTimeInterval(300)
             states[id]?.note = ProviderError.rateLimited(retryAt: retryAt).errorDescription
 
-        case .failed(let id, let message):
+        case .failed(let id, let message, let failure):
             states[id]?.isLoading = false
-            states[id]?.note = message
-
+            switch failure {
+            case .signedOut:
+                states[id]?.usage = nil
+                states[id]?.note = nil
+                states[id]?.lastFailure = nil
+                states[id]?.isVisible = false
+            case .sessionLapsed:
+                states[id]?.note = message
+                states[id]?.lastFailure = nil
+                states[id]?.isVisible = true
+            case .transient:
+                // Keep a provider that is already on screen, with its last data; never
+                // reveal one that was never confirmed as signed in. Either way remember
+                // the failure so the empty state can explain itself.
+                states[id]?.lastFailure = message
+                if states[id]?.isVisible == true {
+                    states[id]?.note = message
+                } else {
+                    states[id]?.note = nil
+                }
+            }
         }
         inFlight.remove(outcome.providerID)
     }
@@ -180,11 +186,11 @@ final class UsageStore {
     private enum Outcome: Sendable {
         case loaded(String, ProviderUsage)
         case rateLimited(String, Date?)
-        case failed(String, String)
+        case failed(String, String, ProviderFailure)
 
         var providerID: String {
             switch self {
-            case .loaded(let id, _), .rateLimited(let id, _), .failed(let id, _): id
+            case .loaded(let id, _), .rateLimited(let id, _), .failed(let id, _, _): id
             }
         }
     }

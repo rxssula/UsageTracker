@@ -2,10 +2,13 @@ import Foundation
 
 /// OpenCode Go limits and Console budgets, read through the user's own `opencode` CLI.
 ///
-/// Opt-in only: nothing here runs unless the store marks this provider active, so the
-/// app never spawns `opencode` (which would call opencode.ai with the user's Console
-/// login) without the user asking. The CLI owns its credentials, so the app reads no
-/// secrets. The endpoint is experimental; parsing is defensive throughout.
+/// A credential gate (`OpenCodeCredentialGate`) checks the CLI's local database for an
+/// active Console row before anything is spawned, so a signed-out user never starts the
+/// CLI. The CLI then runs `--standalone api experimental.usage.limits`, which contacts
+/// opencode.ai with the Console login saved by `opencode auth login`; the app only
+/// parses the JSON it prints. `--standalone` keeps the private server inside that one
+/// call, so the user's shared background service is never started or touched. The
+/// endpoint is experimental, so parsing is defensive throughout.
 struct OpenCodeProvider: UsageProvider {
     static let identifier = "opencode"
 
@@ -15,6 +18,17 @@ struct OpenCodeProvider: UsageProvider {
     func fetch() async throws -> ProviderUsage {
         guard let executable = Self.locateCLI() else {
             throw OpenCodeError.cliNotFound
+        }
+        // Never spawn the CLI for a user who has no Console credential.
+        switch OpenCodeCredentialGate.credentialState() {
+        case .present:
+            break
+        case .absent:
+            throw OpenCodeError.notSignedIn
+        case .unreadable:
+            // Can't tell whether they are signed in; a transient failure keeps an
+            // already-visible provider on screen instead of hiding it.
+            throw OpenCodeError.unavailable
         }
         let output = try await Self.runUsage(executable)
         return ProviderUsage(
@@ -49,13 +63,17 @@ struct OpenCodeProvider: UsageProvider {
     }
 
     /// `opencode api experimental.usage.limits` prints JSON and handles its own auth.
+    ///
+    /// Always `--standalone`: the private server lives inside this one call, so a poll
+    /// can never start the user's shared background service. A cold start needs a
+    /// generous timeout.
     private static func runUsage(_ executable: String) async throws -> Data {
         let output: ProcessRunner.Output
         do {
             output = try await ProcessRunner.run(
                 executable,
-                arguments: ["api", "experimental.usage.limits"],
-                timeout: 10
+                arguments: ["--standalone", "api", "experimental.usage.limits"],
+                timeout: 30
             )
         } catch {
             throw OpenCodeError.unavailable
@@ -189,11 +207,20 @@ struct OpenCodeProvider: UsageProvider {
     }
 }
 
-enum OpenCodeError: LocalizedError, Sendable {
+enum OpenCodeError: LocalizedError, UsageProviderError, Sendable {
     case cliNotFound
     case notSignedIn
     case nothingToShow
     case unavailable
+
+    var failure: ProviderFailure {
+        switch self {
+        case .cliNotFound, .notSignedIn, .nothingToShow:
+            .signedOut
+        case .unavailable:
+            .transient
+        }
+    }
 
     var errorDescription: String? {
         switch self {

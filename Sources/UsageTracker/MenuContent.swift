@@ -10,16 +10,16 @@ struct MenuContent: View {
             // The list scrolls once it gets tall (many budgets); the footer stays put.
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(store.providers, id: \.id) { provider in
-                        if provider.id == OpenCodeProvider.identifier && !store.isOpenCodeEnabled {
-                            OpenCodeOptInRow { store.setOpenCodeEnabled(true) }
-                        } else {
+                    if store.visibleProviders.isEmpty {
+                        EmptyStateRow(
+                            isChecking: !store.hasCheckedOnce,
+                            failure: store.hiddenFailureText
+                        )
+                    } else {
+                        ForEach(store.visibleProviders, id: \.id) { provider in
                             ProviderSection(
                                 provider: provider,
-                                state: store.state(for: provider.id),
-                                onDisable: provider.id == OpenCodeProvider.identifier
-                                    ? { store.setOpenCodeEnabled(false) }
-                                    : nil
+                                state: store.state(for: provider.id)
                             )
                         }
                     }
@@ -41,13 +41,16 @@ struct MenuContent: View {
 
     private var footer: some View {
         // Ticks so the button re-enables by itself when a throttle window ends.
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.periodic(from: .now, by: 5)) { context in
             let canRefresh = store.canRefresh(at: context.date)
 
             HStack(spacing: 6) {
-                Text(lastUpdatedText(at: context.date))
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                // The empty state already says there is nothing to show.
+                if !store.visibleProviders.isEmpty {
+                    Text(lastUpdatedText(at: context.date))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
 
                 Spacer(minLength: 8)
 
@@ -78,25 +81,39 @@ struct MenuContent: View {
     }
 }
 
-/// Shown instead of the OpenCode section until the user opts in.
-private struct OpenCodeOptInRow: View {
-    let onEnable: () -> Void
+/// Shown when no provider is signed in, or while the first check is still running.
+private struct EmptyStateRow: View {
+    let isChecking: Bool
+    /// Why nothing is on screen when a provider failed transiently; replaces the
+    /// sign-in hint, which would be wrong for someone who is signed in.
+    let failure: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("OpenCode")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+            if isChecking {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Checking…")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("No signed-in providers")
+                    .font(.system(size: 12, weight: .medium))
 
-            Text("Show OpenCode Go limits (uses your local opencode CLI)")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button("Enable", action: onEnable)
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .font(.system(size: 11, weight: .medium))
+                if let failure {
+                    Text(failure)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Sign in to Claude Code or OpenCode to see usage limits.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 }
@@ -104,25 +121,12 @@ private struct OpenCodeOptInRow: View {
 private struct ProviderSection: View {
     let provider: any UsageProvider
     let state: ProviderState
-    var onDisable: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(provider.displayName)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                Spacer(minLength: 8)
-
-                if let onDisable {
-                    Button("Disable", action: onDisable)
-                        .buttonStyle(.borderless)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .help("Stop calling the opencode CLI")
-                }
-            }
+            Text(provider.displayName)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
 
             if let usage = state.usage {
                 if usage.windows.isEmpty {

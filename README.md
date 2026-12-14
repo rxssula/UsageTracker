@@ -4,11 +4,15 @@ A minimal macOS menu bar app that shows how much of your AI subscription limits 
 have used. No dashboard, no settings window, no history — a number in the menu bar and
 a small popover with the details.
 
-- **Claude** (on by default): 5-hour, weekly and per-model weekly limits read from the
-  Claude Code sign-in you already have.
-- **OpenCode** (opt-in): OpenCode Go 5-hour/weekly/monthly limits and Console budgets,
-  read through your local `opencode` CLI. The 5-hour row comes from the field the API
-  calls "rolling".
+- **Claude**: 5-hour, weekly and per-model weekly limits read from the Claude Code
+  sign-in you already have.
+- **OpenCode**: OpenCode Go 5-hour/weekly/monthly limits and Console budgets, read
+  through your local `opencode` CLI. The 5-hour row comes from the field the API calls
+  "rolling".
+
+Providers are detected, not configured: each one appears only if you are already signed
+in to it, and disappears if you sign out. If none are signed in, the popover says so
+instead of showing an empty shell.
 
 The menu bar shows the highest current utilization ("53%"), or "`–`" before the first
 fetch. It only counts rate-limit windows — Claude's windows and OpenCode's 5-hour,
@@ -24,10 +28,10 @@ budgets, the amount spent. Once the list gets long it scrolls, with the footer
 - macOS 14 or newer.
 - **Claude**: [Claude Code](https://claude.com/claude-code) installed and signed in
   (`claude`) on the same Mac. If the login expires, run `claude` and relaunch the app.
-- **OpenCode** (optional): the `opencode` CLI installed, signed in to the OpenCode
-  Console (`opencode auth login`) with a workspace that has a Go plan or budgets.
-  Homebrew, `~/.opencode/bin`, `~/.local/bin`, `~/.bun/bin` and `PATH` are searched for
-  the binary.
+- **OpenCode** (optional): the `opencode` CLI installed and signed in to the OpenCode
+  Console (`opencode auth login`) with a workspace that has a Go plan or budgets. If any
+  of that is missing, the provider simply doesn't appear. Homebrew, `~/.opencode/bin`,
+  `~/.local/bin`, `~/.bun/bin` and `PATH` are searched for the binary.
 
 ## How the data is obtained
 
@@ -39,17 +43,24 @@ anything. The token is held in memory for the length of a request, is never writ
 anywhere, never refreshed, and never logged. The endpoint is undocumented and may change
 without notice.
 
-**OpenCode.** This provider is **off until you click Enable** in the popover, because it
-makes a request through your own `opencode` CLI with your Console login. Once enabled,
-the app runs `opencode api experimental.usage.limits`, which lets the CLI handle its own
-authentication, and reads the JSON it prints. The app never sees or stores OpenCode
-credentials. Turn it back off with the small "Disable" button in the OpenCode section.
-That command is experimental and may change without notice.
+**OpenCode.** Before anything runs, the app checks opencode's own local database
+(`~/.local/share/opencode/opencode.db`, or under `$XDG_DATA_HOME`) read-only for an
+active Console credential row. It asks the database whether a credential row exists and
+never selects, decodes or keeps its value. Without that row nothing is spawned and the
+provider stays hidden. With it, the app runs your `opencode` CLI's
+`api experimental.usage.limits` command, which handles its own authentication and
+contacts opencode.ai with the Console login saved by `opencode auth login`.
 
-Claude and OpenCode refresh independently every five minutes, when the popover opens,
-and when you press the refresh button — never more than once a minute per provider and
-never overlapping. A failed refresh leaves the last good numbers on screen with their
-age and a short note explaining what went wrong.
+The command always runs with `--standalone`, which keeps a private server inside that
+one call: the app never starts or modifies your shared background service and leaves
+nothing running. It only reads the JSON the command prints; it never sees or stores
+OpenCode credentials. The command is experimental and may change without notice.
+
+Both providers are re-checked on every poll, so signing in or out shows up within a few
+minutes. Claude and OpenCode refresh independently every five minutes, when the popover
+opens, and when you press the refresh button — never more than once a minute per
+provider and never overlapping. A failed refresh leaves the last good numbers on screen
+with their age and a short note explaining what went wrong.
 
 Budget amounts are shown as a ratio bar plus the raw `spent / limit` values. Their units
 are not documented, so they are only formatted as dollars when both numbers look like
@@ -63,9 +74,11 @@ executable file counts.
 ## Privacy
 
 No telemetry, no analytics, no crash reporting, no account of any kind. Nothing leaves
-the Mac except the two usage requests described above, both made with credentials that
-already exist on the machine. The app stores one preference: whether OpenCode is
-enabled. It does not store, log or transmit tokens, usage data or workspace identifiers.
+the Mac except the requests described above: one to Anthropic's usage endpoint, and —
+only when an OpenCode Console credential exists — one made by your own `opencode` CLI to
+opencode.ai. Both use credentials that already exist on the machine. The app stores no
+preferences at all. It does not store, log or transmit tokens, usage data or workspace
+identifiers.
 The Claude token is read fresh for each request, used only in the `Authorization`
 header sent to Anthropic's own API, and then dropped; it is never written to disk, never
 sent anywhere else, and never refreshed or modified by this app.

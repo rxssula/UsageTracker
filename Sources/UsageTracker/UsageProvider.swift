@@ -8,7 +8,22 @@ protocol UsageProvider: Sendable {
     func fetch() async throws -> ProviderUsage
 }
 
-enum ProviderError: LocalizedError, Sendable {
+/// How a failure affects whether the provider is shown at all.
+enum ProviderFailure: Sendable {
+    /// Not signed in, CLI missing, or nothing to show: hide the provider.
+    case signedOut
+    /// Signed in, but the session lapsed (expired token, 401/403): keep it visible.
+    case sessionLapsed
+    /// Network, server, timeout or parse trouble: visible only if it already was.
+    case transient
+}
+
+/// Errors that tell the store whether a provider should stay on screen.
+protocol UsageProviderError: Error {
+    var failure: ProviderFailure { get }
+}
+
+enum ProviderError: LocalizedError, UsageProviderError, Sendable {
     /// No Keychain item for Claude Code, or no token in it.
     case notSignedIn
     /// The token is expired or was rejected (HTTP 401/403). Only `claude` can renew it.
@@ -17,6 +32,17 @@ enum ProviderError: LocalizedError, Sendable {
     case httpStatus(Int)
     case invalidResponse(String)
     case requestFailed(String)
+
+    var failure: ProviderFailure {
+        switch self {
+        case .notSignedIn:
+            .signedOut
+        case .loginExpired:
+            .sessionLapsed
+        default:
+            .transient
+        }
+    }
 
     var errorDescription: String? {
         switch self {

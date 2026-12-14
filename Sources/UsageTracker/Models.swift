@@ -52,6 +52,11 @@ struct ProviderState: Equatable, Sendable {
     var usage: ProviderUsage?
     var isLoading = false
     var note: String?
+    /// Whether this provider is signed in and has something worth showing.
+    var isVisible = false
+    /// Last transient failure, kept for hidden providers so the empty state can say
+    /// why nothing showed up. Never carries raw output.
+    var lastFailure: String?
 
     static let idle = ProviderState()
 }

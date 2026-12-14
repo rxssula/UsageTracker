@@ -20,11 +20,13 @@ and do not change them casually once `v0.1.0` is out.
    ever fork the app under another identity.
 
    **Do not change it after the first public release.** The id is how macOS
-   identities the app: changing it makes the system treat a new build as a
-   different app, so every existing user's preferences reset — including the
-   opt-in that enables the OpenCode provider. Users who had it switched on would
-   silently go back to Claude-only with no explanation. Treat the id as permanent
-   once `v0.1.0` is out.
+   identifies the app: changing it makes the system treat a new build as a
+   different app, so LaunchServices registers a second copy, the system's per-app
+   state (window state, login item, notification settings) starts over, and users
+   can end up with both versions side by side. The app itself keeps no
+   preferences — providers are detected from existing sign-ins on every launch —
+   so nothing in-app is lost, but the churn is still worth avoiding. Treat the id
+   as permanent once `v0.1.0` is out.
 
 The icon is generated, not hand-drawn: `Resources/AppIcon.icns` is built from
 `scripts/make-icon.swift`, and `scripts/build-app.sh` copies it to
