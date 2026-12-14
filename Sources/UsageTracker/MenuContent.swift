@@ -5,9 +5,15 @@ import SwiftUI
 struct MenuContent: View {
     let store: UsageStore
 
+    /// Height of the provider list, measured so the scroll view can size to its content.
+    @State private var contentHeight: CGFloat = 1
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // The list scrolls once it gets tall (many budgets); the footer stays put.
+            // A bare ScrollView has no ideal height inside a MenuBarExtra window, so the
+            // height is measured and applied explicitly, capped so the footer stays
+            // reachable. When the content is short this sizes to fit with no scrolling.
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 12) {
                     if store.visibleProviders.isEmpty {
@@ -25,8 +31,14 @@ struct MenuContent: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: ContentHeightKey.self, value: proxy.size.height)
+                    }
+                }
             }
-            .frame(maxHeight: 360)
+            .frame(height: min(max(ceil(contentHeight), 1), 360))
+            .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
 
             Divider()
             footer
@@ -78,6 +90,15 @@ struct MenuContent: View {
     private func lastUpdatedText(at now: Date) -> String {
         guard let lastUpdated = store.lastUpdated else { return "No data yet" }
         return "Updated \(Format.relative(lastUpdated, from: now))"
+    }
+}
+
+private struct ContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        // One measurement today; max keeps this correct if more are ever added.
+        value = max(value, nextValue())
     }
 }
 
