@@ -2,6 +2,7 @@
 # Builds the app and packages it for download:
 #   dist/UsageTracker-<version>.zip
 #   dist/UsageTracker-<version>.dmg   (app + /Applications symlink)
+#   dist/SHA256SUMS                   (the two lines above, paths relative to dist/)
 #
 # Run scripts/build-app.sh (or this script) first; this script builds unless
 # SKIP_BUILD=1 is set, in which case it repackages the existing
@@ -83,6 +84,14 @@ hdiutil create \
   -ov \
   "$DMG" >/dev/null
 rm -rf "$STAGE"
+
+# Relative paths, so "cd dist && shasum -a 256 -c SHA256SUMS" works for anyone
+# who downloads the artifacts and this file into one folder.
+echo "==> Writing dist/SHA256SUMS"
+(
+  cd dist
+  shasum -a 256 "$(basename "$ZIP")" "$(basename "$DMG")" > SHA256SUMS
+)
 
 echo
 echo "==> Artifacts"

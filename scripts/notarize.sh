@@ -79,9 +79,17 @@ echo "==> Validating: disk image"
 xcrun stapler validate "$DMG"
 spctl -a -t open --context context:primary-signature -vv "$DMG"
 
+# Signing and stapling the dmg rewrote it after package.sh wrote SHA256SUMS, so
+# the file carried over from that run is stale. Rewrite it against the final files.
+echo "==> Refreshing dist/SHA256SUMS"
+(
+  cd dist
+  shasum -a 256 "$(basename "$ZIP")" "$(basename "$DMG")" > SHA256SUMS
+)
+
 echo
 echo "==> Notarized artifacts (final digests)"
 shasum -a 256 "$ZIP" "$DMG"
 echo
-echo "Both files are now the notarized, stapled versions. Next: attach them to a"
-echo "GitHub release (see docs/RELEASING.md)."
+echo "Both files are now the notarized, stapled versions. Next: attach them and"
+echo "dist/SHA256SUMS to a GitHub release (see docs/RELEASING.md)."

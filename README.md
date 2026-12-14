@@ -23,6 +23,47 @@ The popover lists each window with its percentage, a bar, the reset time and, fo
 budgets, the amount spent. Once the list gets long it scrolls, with the footer
 (updated time, refresh, quit) pinned below it.
 
+## Install
+
+Download `UsageTracker-<version>.zip` (or the `.dmg`) from this repository's Releases
+page and move `UsageTracker.app` to `/Applications`.
+
+The first launch is blocked. The app is ad-hoc signed, not notarized, so macOS refuses
+to open it until you approve it once, and the dialog offers no Open button (on macOS 15
+and later, right-click → Open does not get around this either).
+
+1. Try to open the app. macOS warns and offers only to dismiss it. Close the dialog.
+2. Open **System Settings → Privacy & Security**, scroll to **Security**, click
+   **Open Anyway** for UsageTracker, then authenticate. The button appears for about an
+   hour after the blocked attempt.
+3. Open the app again. It runs normally from then on.
+
+Only do this if you trust this project: that warning means macOS could not check the
+app for malware before handing it to you.
+
+**Alternative, if you would rather not use the Settings pane.** After copying the app to
+`/Applications`:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/UsageTracker.app
+```
+
+That removes the "downloaded from the internet" marker that makes macOS check the app,
+so it opens with no prompt. It also skips Gatekeeper's first-run check entirely, which
+is why it is the fallback rather than the instructions.
+
+Each release is a new build, so macOS may ask you to approve the next one too.
+
+**Check the download.** Download `SHA256SUMS` from the same release next to the other
+files, then:
+
+```sh
+shasum -a 256 -c SHA256SUMS
+```
+
+**Prefer no warning at all?** [Build from source](#build-from-source): apps built on
+your own Mac are never quarantined, so they launch with no prompt.
+
 ## Requirements
 
 - macOS 14 or newer.
@@ -111,10 +152,10 @@ open build/UsageTracker.app   # launch (menu bar only, no Dock icon)
 Requires Xcode 16 or newer (Swift 6). No third-party dependencies. Quit from the
 popover, or `pkill -x UsageTracker`.
 
-Builds made this way are **ad-hoc signed**, not notarized: they run on the machine that
-built them, but Gatekeeper will warn anyone else who opens a copy. Signing with a
-Developer ID and notarizing are covered in [docs/RELEASING.md](docs/RELEASING.md),
-along with packaging and the pre-release checklist.
+Builds made this way are **ad-hoc signed**, not notarized. A build made on your own Mac
+is never quarantined, so it opens with no prompt; if you copy it to another Mac that
+copy will be warned about like any other ad-hoc download. Packaging, release steps and
+the optional notarized route are in [docs/RELEASING.md](docs/RELEASING.md).
 
 ## License
 
