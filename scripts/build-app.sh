@@ -6,8 +6,8 @@
 #                  the contents of the VERSION file at the repo root.
 #   BUILD_NUMBER   CFBundleVersion. Defaults to the git commit count, or 1 when
 #                  the repo has no commits yet.
-#   BUNDLE_ID      CFBundleIdentifier. Defaults to com.example.UsageTracker --
-#                  set this to your own reverse-DNS id before publishing.
+#   BUNDLE_ID      CFBundleIdentifier. Defaults to com.rxssula.UsageTracker;
+#                  override it only if you fork the app under your own identity.
 #   COPYRIGHT      NSHumanReadableCopyright. Defaults to a placeholder.
 #   DEVELOPER_ID   e.g. "Developer ID Application: Your Name (TEAMID)". When set
 #                  the app is signed with the hardened runtime and a secure
@@ -29,12 +29,13 @@ cd "$(dirname "$0")/.."
 
 APP_NAME=UsageTracker
 APP_DIR="build/$APP_NAME.app"
+ICON_SRC="Resources/AppIcon.icns"
 
 VERSION="${VERSION:-$(tr -d '[:space:]' < VERSION)}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || true)}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
-BUNDLE_ID="${BUNDLE_ID:-com.example.UsageTracker}"
-COPYRIGHT="${COPYRIGHT:-Copyright © 2026 <YOUR NAME>. All rights reserved.}"
+BUNDLE_ID="${BUNDLE_ID:-com.rxssula.UsageTracker}"
+COPYRIGHT="${COPYRIGHT:-Copyright © 2026 rxssula. All rights reserved.}"
 
 # Keep LSMinimumSystemVersion in sync with the platforms: [.macOS(.vNN)] entry
 # in Package.swift.
@@ -65,9 +66,15 @@ if [ "$UNIVERSAL" = "0" ]; then
   BIN_DIR="$(swift build -c release --show-bin-path)"
 fi
 
+if [ ! -f "$ICON_SRC" ]; then
+  echo "error: $ICON_SRC is missing; regenerate it with: swift scripts/make-icon.swift" >&2
+  exit 1
+fi
+
 rm -rf "$APP_DIR"
-mkdir -p "$APP_DIR/Contents/MacOS"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_DIR/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
+cp "$ICON_SRC" "$APP_DIR/Contents/Resources/AppIcon.icns"
 
 PLIST="$APP_DIR/Contents/Info.plist"
 
@@ -84,6 +91,8 @@ cat > "$PLIST" <<'PLIST'
 	<string>en</string>
 	<key>CFBundleExecutable</key>
 	<string>__CFBundleExecutable__</string>
+	<key>CFBundleIconFile</key>
+	<string>__CFBundleIconFile__</string>
 	<key>CFBundleIdentifier</key>
 	<string>__CFBundleIdentifier__</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -109,6 +118,7 @@ cat > "$PLIST" <<'PLIST'
 PLIST
 
 plutil -replace CFBundleExecutable -string "$APP_NAME" "$PLIST"
+plutil -replace CFBundleIconFile -string "AppIcon" "$PLIST"
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$PLIST"
 plutil -replace CFBundleName -string "$APP_NAME" "$PLIST"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"

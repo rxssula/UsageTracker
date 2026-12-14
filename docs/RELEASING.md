@@ -5,36 +5,41 @@ release for you.
 
 ## 0. Before your first release
 
-Three things are placeholders in this repo and need your decision:
+Two things are already decided in this repo: confirm they are what you want,
+and do not change them casually once `v0.1.0` is out.
 
-1. **License holder.** `LICENSE` is MIT with the holder `<YOUR NAME>` and the
-   year 2026. Replace `<YOUR NAME>` with your name (or handle) if MIT is the
-   license you want. If you want a different license, change it before you tag
-   `v0.1.0` — changing it later is awkward for anyone who already downloaded.
-2. **Bundle identifier.** The build default is `com.example.UsageTracker`, which
-   is a placeholder, not yours. Pick your own reverse-DNS id and either
-   `export BUNDLE_ID=com.yourname.UsageTracker` for every build, or change the
-   default in `scripts/build-app.sh` (`BUNDLE_ID="${BUNDLE_ID:-...}"`). Use the
-   same id every release: the id is how macOS identities the app, and changing it
-   makes the system treat a new build as a different app (its saved state and
-   Keychain prompts start over). **Notarization works with any bundle id; it does
-   not have to match your domain.**
+1. **License.** MIT, with `Copyright (c) 2026 rxssula` in `LICENSE`. The app's
+   `NSHumanReadableCopyright` defaults to `Copyright © 2026 rxssula. All rights
+   reserved.` in `scripts/build-app.sh` (override with `COPYRIGHT`). Keep the
+   two consistent if you ever edit them, and change the license before tagging
+   `v0.1.0` rather than after — changing it later is awkward for anyone who
+   already downloaded.
+2. **Bundle identifier.** Already set: `com.rxssula.UsageTracker` is the default
+   in `scripts/build-app.sh` (`BUNDLE_ID="${BUNDLE_ID:-...}"`), so a plain
+   `scripts/package.sh` ships under it. The env var still overrides it if you
+   ever fork the app under another identity.
 
-   **Decide this before you tag the first public release.** After that, changing
-   the id silently resets every existing user's preferences, because the app's
-   saved state lives under the bundle id — including the opt-in that enables the
-   OpenCode provider. Users who had it switched on would silently go back to
-   Claude-only with no explanation. Treat the id as permanent once `v0.1.0` is
-   out.
-3. **Copyright string.** `NSHumanReadableCopyright` defaults to
-   `Copyright © 2026 <YOUR NAME>. All rights reserved.` Set `COPYRIGHT` to change
-   it.
+   **Do not change it after the first public release.** The id is how macOS
+   identities the app: changing it makes the system treat a new build as a
+   different app, so every existing user's preferences reset — including the
+   opt-in that enables the OpenCode provider. Users who had it switched on would
+   silently go back to Claude-only with no explanation. Treat the id as permanent
+   once `v0.1.0` is out.
 
-Optional polish: the app has no custom icon, so Finder and the Applications
-folder show the generic application icon. To add one, put an `AppIcon.icns` in
-the app's `Contents/Resources/` (copy it in `scripts/build-app.sh` right after
-the binary) and add `CFBundleIconFile` = `AppIcon` to the `Info.plist`
-template in that same script.
+The icon is generated, not hand-drawn: `Resources/AppIcon.icns` is built from
+`scripts/make-icon.swift`, and `scripts/build-app.sh` copies it to
+`Contents/Resources/AppIcon.icns` and sets `CFBundleIconFile` to `AppIcon`.
+To change the icon, edit the drawing code and re-run:
+
+```sh
+swift scripts/make-icon.swift
+```
+
+That regenerates every iconset size, rebuilds the `.icns` with `iconutil`, and
+overwrites `Resources/AppIcon.icns`. Commit the new `.icns` along with the
+script change. (Add `swift scripts/make-icon.swift --preview <path.png>` to
+also write a contact sheet with the 1024/128/32/16 renders on light and dark
+backgrounds.)
 
 ## 1. Versioning
 
@@ -103,7 +108,7 @@ Put these in your shell profile or export them in the terminal you release from:
 ```sh
 export DEVELOPER_ID="Developer ID Application: Your Name (TEAMID)"
 export NOTARY_PROFILE="usagetracker-notary"
-export BUNDLE_ID="com.yourname.UsageTracker"   # if you have not edited the default
+# BUNDLE_ID is already com.rxssula.UsageTracker; export it only to override
 ```
 
 `DEVELOPER_ID` changes signing behaviour in `scripts/build-app.sh`:
@@ -289,8 +294,8 @@ app and a versioned download URL that stays stable, which this layout gives you.
 
 ## 11. Release checklist
 
-- [ ] `LICENSE` holder name and license choice confirmed
-- [ ] `BUNDLE_ID` set to your own reverse-DNS id, consistently
+- [ ] `LICENSE` holder and `NSHumanReadableCopyright` still agree (`rxssula`, 2026)
+- [ ] bundle id unchanged (`com.rxssula.UsageTracker`) — never changed after a public release
 - [ ] `VERSION` bumped, committed, tagged `v<version>`
 - [ ] `DEVELOPER_ID` and `NOTARY_PROFILE` exported
 - [ ] `scripts/package.sh` ran and printed both artifacts + digests
